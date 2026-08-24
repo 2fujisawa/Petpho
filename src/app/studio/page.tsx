@@ -22,7 +22,7 @@ import { ImageCard } from "@/components/studio/ImageCard";
 import { ConfigBanner } from "@/components/studio/ConfigBanner";
 import {
   label, chipOff, chipOn, floatCard, selectBox, overlayChip, errorBox,
-  ModelSwitcher, ModelDropdown, Chevron, SlidersIcon, MicIcon, GridSizeSlider, SelectToolbar,
+  ModelSwitcher, ModelDropdown, Chevron, SlidersIcon, MicIcon, LogoutIcon, GridSizeSlider, SelectToolbar,
 } from "@/components/studio/ui";
 
 const ASPECT_RATIOS = [
@@ -901,10 +901,10 @@ export default function StudioPage() {
         <div className="px-3 pb-4">
           <button
             onClick={signOut}
-            title="Sign out"
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-zinc-500 hover:text-red-500 hover:bg-red-500/[0.06] transition-all duration-200"
+            className="group flex items-center gap-2.5 px-3 py-2 rounded-xl w-full text-left text-zinc-500 hover:text-red-500 hover:bg-red-500/[0.06] transition-all duration-200"
           >
-            <span className="text-[15px] leading-none">🚪</span>
+            <LogoutIcon />
+            <span className="text-[13px] font-medium">Log out</span>
           </button>
         </div>
       </nav>

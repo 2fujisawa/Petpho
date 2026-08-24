@@ -1,6 +1,5 @@
 "use client";
 
-import { MODELS } from "@/lib/models";
 import { downloadImage, formatDate } from "@/lib/browser";
 import type { GeneratedImage } from "@/types/studio";
 import { overlayChip } from "./ui";
@@ -23,9 +22,6 @@ export function ImageCard({
   selected?: boolean;
   onToggleSelect?: () => void;
 }) {
-  // Items recovered from storage on another device carry no model.
-  const modelName =
-    MODELS.find((m) => m.id === img.model)?.name ?? img.model?.split("/")[1] ?? "Unknown model";
   return (
     <div className="break-inside-avoid animate-fade-up" style={{ animationDelay: `${Math.min(index * 35, 350)}ms` }}>
       <div
@@ -98,11 +94,6 @@ export function ImageCard({
               {img.sourceUrl && !selectMode && (
                 <span className="text-[10px] bg-black/45 backdrop-blur-sm text-white/85 px-2 py-0.5 rounded-full font-semibold opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                   Edited
-                </span>
-              )}
-              {!selectMode && (
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold ml-auto backdrop-blur-sm bg-black/45 text-white/85 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                  {modelName}
                 </span>
               )}
             </div>
