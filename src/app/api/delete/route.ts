@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { del } from "@vercel/blob";
 import { blobAuth } from "@/lib/storage";
+import { invalidBody, readJson } from "@/lib/routeError";
 
 export async function POST(req: NextRequest) {
-  const { url } = await req.json();
+  const body = await readJson<{ url?: unknown }>(req);
+  if (!body) return invalidBody();
 
+  const { url } = body;
   if (!url || typeof url !== "string") {
     return NextResponse.json({ error: "No url provided" }, { status: 400 });
   }

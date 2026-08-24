@@ -14,3 +14,23 @@ export function errorResponse(err: unknown, label: string): NextResponse {
     { status: misconfigured ? 503 : 500 }
   );
 }
+
+// Parses a JSON body, or returns null if it isn't valid JSON. A malformed body
+// is a bad request, not a server fault, so every route guards the parse instead
+// of letting it surface as an unhandled 500.
+//
+// The type parameter describes the *expected* shape only — nothing here
+// validates it, so callers still have to check the fields they rely on.
+export async function readJson<T>(req: Request): Promise<T | null> {
+  try {
+    return (await req.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+// A fresh response each time: a NextResponse body can only be consumed once,
+// so a shared instance would break the second request to use it.
+export function invalidBody(): NextResponse {
+  return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+}

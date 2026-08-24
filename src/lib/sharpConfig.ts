@@ -11,3 +11,15 @@ sharp.concurrency(1);
 sharp.cache(false);
 
 export default sharp;
+
+// Width/height of an encoded image. sharp reports both as optional — a file it
+// can't parse yields metadata with neither — and every caller here needs real
+// numbers, so fail with something readable instead of asserting non-null and
+// meeting NaN several operations later.
+export async function imageSize(buffer: Buffer): Promise<{ width: number; height: number }> {
+  const { width, height } = await sharp(buffer).metadata();
+  if (!width || !height) {
+    throw new Error("Could not read the image — it may be corrupt or in an unsupported format.");
+  }
+  return { width, height };
+}

@@ -1,4 +1,4 @@
-import sharp from "./sharpConfig";
+import sharp, { imageSize } from "./sharpConfig";
 
 // Grounding DINO sometimes latches onto fragments of neighbouring objects (a
 // prop the pet is holding, a shadow blob). Anything far smaller than the main
@@ -42,9 +42,7 @@ function keepMainComponents(bin: Buffer, W: number, H: number, minRatio = 0.05):
 // Turns a soft, JPEG-compressed segmentation mask into a clean alpha channel on
 // the source image: binarize, drop specks, feather the edge, attach as alpha.
 export async function applyMaskAsAlpha(imageBuffer: Buffer, maskBuffer: Buffer): Promise<Buffer> {
-  const meta = await sharp(imageBuffer).metadata();
-  const W = meta.width!;
-  const H = meta.height!;
+  const { width: W, height: H } = await imageSize(imageBuffer);
 
   const bin = await sharp(maskBuffer)
     .resize(W, H, { fit: "fill" })

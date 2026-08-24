@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 
 // Every upload lands under this prefix; /api/history lists it and sorts by
 // sub-folder. `null` = the generated-image gallery itself.
-type Folder = "uploads" | "cutouts" | "originals" | "videos" | null;
+type Folder = "uploads" | "cutouts" | "originals" | null;
 
 // When sharp falls back to its wasm build (as it does on Vercel when the
 // native binary fails to load), the Buffers it returns are views onto the
@@ -132,44 +132,13 @@ export async function rehostAll(urls: string[]): Promise<string[]> {
   return Promise.all(urls.map(rehost));
 }
 
-// Videos get their own prefix so /api/history can list them separately, and so
-// an .mp4 can never fall through into the image gallery. The extension is
-// fixed rather than derived — Seedance always returns MP4, and a video
-// mislabelled .jpg won't play in a <video> tag.
-// `archived` false means the clip is playable right now but will expire — the
-// caller passes that on so the UI can say so instead of silently handing the
-// user a link that dies within the hour.
-export async function rehostVideo(
-  replicateUrl: string
-): Promise<{ url: string; archived: boolean }> {
-  if (!(await storageConfigured())) {
-    console.error("rehostVideo: storage not configured — clip will expire");
-    return { url: replicateUrl, archived: false };
-  }
-  try {
-    const url = await retry(3, async () => {
-      const res = await fetch(replicateUrl);
-      if (!res.ok) throw new Error(`source fetch failed: ${res.status}`);
-      return putBlob(
-        blobPath("videos", "mp4"),
-        await res.arrayBuffer(),
-        res.headers.get("content-type") || "video/mp4"
-      );
-    });
-    return { url, archived: true };
-  } catch (err) {
-    console.error("rehostVideo: FAILED to archive after 3 attempts — clip will expire", err);
-    return { url: replicateUrl, archived: false };
-  }
-}
-
 // Stores working artefacts (source uploads, cutouts) in a sub-folder so they
 // stay out of the generated-image gallery. Throws with the real reason —
 // callers whose whole job is the upload should let that reach the user.
 export async function putBuffer(
   buffer: Buffer,
   contentType: string,
-  folder: Exclude<Folder, "videos" | null> = "uploads"
+  folder: Exclude<Folder, null> = "uploads"
 ): Promise<string> {
   const pathname = blobPath(folder, extFor(contentType));
   const sizeMb = (buffer.length / 1048576).toFixed(2);
@@ -187,7 +156,7 @@ export async function putBuffer(
 export async function rehostBuffer(
   buffer: Buffer,
   contentType: string,
-  folder: Exclude<Folder, "videos" | null> = "uploads"
+  folder: Exclude<Folder, null> = "uploads"
 ): Promise<string | null> {
   try {
     return await putBuffer(buffer, contentType, folder);

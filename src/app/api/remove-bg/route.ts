@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getReplicate } from "@/lib/replicate";
-import { errorResponse } from "@/lib/routeError";
+import { errorResponse, invalidBody, readJson } from "@/lib/routeError";
 import { applyMaskAsAlpha } from "@/lib/cutout";
 import { putBuffer } from "@/lib/storage";
 import { runModel } from "@/lib/replicateRun";
@@ -29,8 +29,10 @@ export async function POST(req: NextRequest) {
     return errorResponse(err, "Background removal");
   }
 
-  const { imageUrl } = await req.json();
+  const body = await readJson<{ imageUrl?: unknown }>(req);
+  if (!body) return invalidBody();
 
+  const { imageUrl } = body;
   if (!imageUrl || typeof imageUrl !== "string") {
     return NextResponse.json({ error: "No image provided" }, { status: 400 });
   }

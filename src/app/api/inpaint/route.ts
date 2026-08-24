@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getReplicate } from "@/lib/replicate";
-import { errorResponse } from "@/lib/routeError";
-import sharp from "@/lib/sharpConfig";
+import { errorResponse, invalidBody, readJson } from "@/lib/routeError";
+import sharp, { imageSize } from "@/lib/sharpConfig";
 import { clamp } from "@/lib/geometry";
 import { rehostAll, rehostGeneratedBuffer } from "@/lib/storage";
 import { runModel } from "@/lib/replicateRun";
@@ -23,6 +23,12 @@ const RESOLUTION_PX: Record<string, number> = { "1K": 1024, "2K": 2048, "4K": 40
 // and a timeout here throws away work Replicate has already billed for.
 export const maxDuration = 300;
 
+// Anything missing or non-numeric falls back rather than poisoning the
+// placement maths with NaN.
+function numberOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
 export async function POST(req: NextRequest) {
   let replicate: ReturnType<typeof getReplicate>;
   try {
@@ -31,7 +37,21 @@ export async function POST(req: NextRequest) {
     return errorResponse(err, "Photo editing");
   }
 
-  const body = await req.json();
+  // Field types are the *expected* shape only — each one is still checked
+  // below before it's used.
+  const body = await readJson<{
+    imageUrl?: string;
+    maskDataUrl?: string;
+    prompt?: string;
+    aspectRatio?: string;
+    photoX?: number;
+    photoY?: number;
+    photoScale?: number;
+    model?: string;
+    resolution?: string;
+  }>(req);
+  if (!body) return invalidBody();
+
   const { imageUrl, maskDataUrl, prompt, aspectRatio, photoX, photoY, photoScale, model } = body;
   // Reassigned below when the model renders at the target resolution natively,
   // so the post-hoc upscale is skipped.
@@ -46,11 +66,11 @@ export async function POST(req: NextRequest) {
 
   // Where the photo sits in the expanded canvas. Defaults reproduce the old
   // behaviour exactly: centred, as large as it can be without cropping.
-  const placeX = clamp(Number.isFinite(photoX) ? photoX : 50, 0, 100);
-  const placeY = clamp(Number.isFinite(photoY) ? photoY : 50, 0, 100);
-  const placeScale = clamp(Number.isFinite(photoScale) ? photoScale : 100, 20, 100);
+  const placeX = clamp(numberOr(photoX, 50), 0, 100);
+  const placeY = clamp(numberOr(photoY, 50), 0, 100);
+  const placeScale = clamp(numberOr(photoScale, 100), 20, 100);
 
-  const maskBase64 = (maskDataUrl as string).replace(/^data:image\/\w+;base64,/, "");
+  const maskBase64 = maskDataUrl.replace(/^data:image\/\w+;base64,/, "");
   const rawMaskBuffer = Buffer.from(maskBase64, "base64");
   // Mask covering the brushed region only (black elsewhere = leave alone).
   let maskBuffer: Buffer = rawMaskBuffer;
@@ -89,9 +109,7 @@ export async function POST(req: NextRequest) {
     // resolution spanning whichever axis constrains it — so the default,
     // centred case comes out pixel-identical to a plain centred extend.
     if (typeof aspectRatio === "string" && /^\d+:\d+$/.test(aspectRatio)) {
-      const meta = await sharp(imgBuffer).metadata();
-      const w = meta.width!;
-      const h = meta.height!;
+      const { width: w, height: h } = await imageSize(imgBuffer);
       const [arW, arH] = aspectRatio.split(":").map(Number);
       const targetRatio = arW / arH;
       const curRatio = w / h;
@@ -148,7 +166,7 @@ export async function POST(req: NextRequest) {
 
     const styleSuffix =
       "big expressive eyes, smooth 3D render, cinematic lighting, vibrant colors, Pixar movie quality";
-    const userPrompt = (prompt as string).trim();
+    const userPrompt = prompt.trim();
     let output: unknown;
 
     if (config.usesMask) {
@@ -183,9 +201,9 @@ export async function POST(req: NextRequest) {
         // The model can return slightly different dimensions; realign the edit
         // mask to whatever actually came back before using it.
         if (hasBrush) {
-          const extMeta = await sharp(imgBuffer).metadata();
+          const extendedSize = await imageSize(imgBuffer);
           maskBuffer = await sharp(maskBuffer)
-            .resize(extMeta.width!, extMeta.height!, { fit: "fill" })
+            .resize(extendedSize.width, extendedSize.height, { fit: "fill" })
             .png()
             .toBuffer();
         }
@@ -204,9 +222,7 @@ export async function POST(req: NextRequest) {
       // No mask input on these models. Tint the brushed region onto the photo
       // itself and tell the model to confine the edit there — a hint it can
       // follow, not a hard boundary the sampler enforces.
-      const meta = await sharp(imgBuffer).metadata();
-      const w = meta.width!;
-      const h = meta.height!;
+      const { width: w, height: h } = await imageSize(imgBuffer);
       const tintAlpha = await sharp(maskBuffer)
         .resize(w, h, { fit: "fill" })
         .greyscale()

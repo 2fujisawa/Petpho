@@ -33,7 +33,7 @@ type Spec = {
 
 const SPECS: Record<EnvKey, Spec> = {
   REPLICATE_API_TOKEN: {
-    feature: "Image and video generation",
+    feature: "Image generation",
     prefix: "r8_",
     how: "Create one at https://replicate.com/account/api-tokens.",
   },
@@ -102,6 +102,24 @@ export function checkConfig(): ConfigIssue[] {
 export function rejectedMessage(key: EnvKey): string {
   const spec = SPECS[key];
   return `${spec.feature} is unavailable: ${key} was rejected — it's set, but no longer valid (usually revoked or rotated). ${spec.how} Update it in ${location()}.`;
+}
+
+// Storage rejected the credentials it was given. Which fix to suggest depends
+// entirely on *which* credential is in play, and naming the wrong one sends the
+// reader looking for a variable they deliberately never set: OIDC is the normal
+// path and its token is short-lived, so "expired, pull a fresh one" is almost
+// always the answer — while a static token means something is genuinely wrong
+// with that secret.
+export function storageRejectedMessage(usingOidc: boolean): string {
+  const feature = SPECS.BLOB_READ_WRITE_TOKEN.feature;
+  return usingOidc
+    ? `${feature} is unavailable: the Blob store rejected this project's OIDC credentials. ` +
+        `These rotate and expire (typically within days), so the usual fix is a fresh pull — ` +
+        `run \`vercel env pull\` locally, or redeploy on Vercel. If it keeps failing, re-check that ` +
+        `the Blob store is connected to this project for this environment.`
+    : `${feature} is unavailable: BLOB_READ_WRITE_TOKEN was rejected — it's set, but no longer ` +
+        `valid (usually revoked or rotated). Replace it in ${location()}, or drop it entirely and ` +
+        `let OIDC handle storage on Vercel.`;
 }
 
 // Storage is the one capability with two possible credential paths, and the

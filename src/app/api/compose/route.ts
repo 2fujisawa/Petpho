@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getReplicate } from "@/lib/replicate";
 import { errorResponse } from "@/lib/routeError";
-import sharp from "@/lib/sharpConfig";
+import sharp, { imageSize } from "@/lib/sharpConfig";
 import { clamp } from "@/lib/geometry";
 import { rehostAll } from "@/lib/storage";
 import { runModel, isTransientModelError } from "@/lib/replicateRun";
@@ -52,9 +52,7 @@ export async function POST(req: NextRequest) {
     if (!petRes.ok) throw new Error("Could not load the Pixar pet image");
     const petBuffer = Buffer.from(await petRes.arrayBuffer());
 
-    const bgMeta = await sharp(bgBuffer).metadata();
-    const bgWidth = bgMeta.width!;
-    const bgHeight = bgMeta.height!;
+    const { width: bgWidth, height: bgHeight } = await imageSize(bgBuffer);
 
     const petTargetWidth = Math.round(bgWidth * (petScale / 100));
     const { data: resizedPet, info: petInfo } = await sharp(petBuffer)
