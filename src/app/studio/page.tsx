@@ -788,6 +788,11 @@ export default function StudioPage() {
 
   async function signOut() {
     await fetch("/api/auth", { method: "DELETE" }).catch(() => {});
+    // A full document load, deliberately — not router.push(). Signing out has
+    // to leave nothing behind, and a client-side navigation keeps this
+    // component's state alive in memory: the gallery, the prompts, the cutout
+    // cache. Reloading drops all of it along with the cookie.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = "/login";
   }
 

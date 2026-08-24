@@ -17,9 +17,9 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -27,7 +27,19 @@ jobs:
       # `ci` not `install`: installs exactly what package-lock.json pins and
       # fails if the lockfile is out of sync, so CI can't pass against a
       # dependency tree that no one has committed.
-      - run: npm ci
+      - name: Install dependencies
+        run: |
+          set -o pipefail
+          if ! npm ci 2>&1 | tee /tmp/npm-ci.log; then
+            # Emit npm's own error lines as workflow annotations. Unlike the job
+            # log and the step summary, annotations are readable without
+            # authenticating, so a failure here can actually be diagnosed.
+            grep -E "npm (error|warn|ERR)" /tmp/npm-ci.log | head -12 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            echo "::error::node $(node -v) / npm $(npm -v) on $RUNNER_OS"
+            exit 1
+          fi
 
       - name: Typecheck
         run: npm run typecheck
