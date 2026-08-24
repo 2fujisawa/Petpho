@@ -6,9 +6,9 @@ Petpho is a Japanese service where customers submit photos of their own pets to 
 
 Private admin tool — one shared password gates the whole app.
 
-![The studio](docs/02-studio-create.png)
+![The password gate](docs/01-login.png)
 
-> Customer pets are blurred throughout these screenshots. The interface is the point; their photos aren't mine to publish.
+![The studio](docs/02-create.png)
 
 ## What it does
 
@@ -17,20 +17,6 @@ Private admin tool — one shared password gates the whole app.
 - **Outpaint** — extend a finished image to a new aspect ratio; the model fills the new space by continuing the scene.
 - **Scene compose** — drag a pet onto one of 18 backgrounds, then have a model blend it in with matching light and shadow.
 - **Gallery** — every result is archived to Vercel Blob, so history follows the account across devices.
-
-## The interface
-
-**Editor** — brush a mask, pick a model, and re-render just that region.
-
-![Editor](docs/03-editor.png)
-
-**Originals** — every source photo, reusable for a new generation from any device.
-
-![Originals](docs/04-originals.png)
-
-**Locked by default** — every page and API route sits behind the password gate.
-
-![Login](docs/01-login.png)
 
 ## The interesting problems
 
