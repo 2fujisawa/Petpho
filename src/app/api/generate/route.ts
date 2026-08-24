@@ -52,9 +52,54 @@ function fallbackModelId(primaryId: string): string {
     : "openai/gpt-image-2";
 }
 
+// Runs `count` renders, and re-runs *only the ones that failed* on the fallback
+// model. Settling each render on its own is the point: a single capacity blip
+// used to reject the whole batch, so at 4 outputs one failure threw away three
+// finished images and paid a second provider to redo all four.
+async function runBatch(
+  count: number,
+  primary: () => Promise<unknown>,
+  fallback: () => Promise<unknown>,
+  names: { primary: string; fallback: string }
+): Promise<unknown[]> {
+  const settled = await Promise.allSettled(Array.from({ length: count }, primary));
+  const done = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const failures = settled.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
+  if (failures.length === 0) return done;
+
+  // Anything that isn't a capacity problem fails identically on a retry, so
+  // surface it rather than paying for a second round to learn the same thing.
+  const permanent = failures.find((err) => !isTransientModelError(err));
+  if (permanent) throw permanent;
+
+  console.warn(
+    `${names.primary} at capacity for ${failures.length}/${count} output(s) — retrying those on ${names.fallback}`
+  );
+  const retried = await Promise.allSettled(Array.from({ length: failures.length }, fallback));
+  const rescued = retried.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const retryErrors = retried.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
+
+  // Everything failed both ways: there is nothing to return, so report why.
+  if (done.length === 0 && rescued.length === 0) {
+    throw retryErrors[0] ?? failures[0];
+  }
+  if (rescued.length < failures.length) {
+    console.warn(
+      `${names.fallback} could only rescue ${rescued.length}/${failures.length} — returning ${done.length + rescued.length} of ${count} requested images`
+    );
+  }
+  return [...done, ...rescued];
+}
+
 // A 4-output run plus a provider fallback round can outlast the platform default,
 // and a timeout here throws away work Replicate has already billed for.
 export const maxDuration = 300;
+
+// Backstops, not the real budget: the client already downscales the model input
+// to 1024px and compresses the archive copy (see makeArchiveFile), so anything
+// arriving near these sizes did not come from the studio UI.
+const MAX_MODEL_INPUT_BYTES = 8 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES = 12 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
   // Fails here, before the upload is read or any model runs, when the
@@ -84,7 +129,7 @@ export async function POST(req: NextRequest) {
   if (!file || !(file instanceof Blob)) {
     return NextResponse.json({ error: "No photo provided" }, { status: 400 });
   }
-  if (file.size > 8 * 1024 * 1024) {
+  if (file.size > MAX_MODEL_INPUT_BYTES) {
     return NextResponse.json({ error: "Photo must be under 8 MB" }, { status: 400 });
   }
 
@@ -98,7 +143,7 @@ export async function POST(req: NextRequest) {
   const hasOriginal =
     originalPhoto instanceof Blob &&
     originalPhoto.size > 0 &&
-    originalPhoto.size <= 12 * 1024 * 1024;
+    originalPhoto.size <= MAX_ARCHIVE_BYTES;
   const archiveBuffer = hasOriginal
     ? Buffer.from(await (originalPhoto as Blob).arrayBuffer())
     : buffer;
@@ -150,40 +195,24 @@ export async function POST(req: NextRequest) {
         });
       };
 
-      let outputs: unknown[];
-      try {
-        outputs = await Promise.all(
-          Array.from({ length: numOutputs }, () => runBg(bgPrimary))
-        );
-      } catch (err) {
-        if (!isTransientModelError(err)) throw err;
-        console.warn(`${bgPrimary.id} at capacity — falling back to ${bgFallback.id}`);
-        outputs = await Promise.all(
-          Array.from({ length: numOutputs }, () => runBg(bgFallback))
-        );
-      }
+      const outputs = await runBatch(
+        numOutputs,
+        () => runBg(bgPrimary),
+        () => runBg(bgFallback),
+        { primary: bgPrimary.id, fallback: bgFallback.id }
+      );
       const images = await rehostAll(outputs.map(extractImageUrl));
       return NextResponse.json({ images, uploadUrl });
     }
 
     // Normal single-image flow
-    let outputs: unknown[];
-    try {
-      outputs = await Promise.all(
-        Array.from({ length: numOutputs }, () =>
-          runOne(replicate, promptText, imageUrl, aspectRatio, modelId, resolution)
-        )
-      );
-    } catch (err) {
-      if (!isTransientModelError(err)) throw err;
-      const fb = fallbackModelId(modelId);
-      console.warn(`${modelId} at capacity — falling back to ${fb}`);
-      outputs = await Promise.all(
-        Array.from({ length: numOutputs }, () =>
-          runOne(replicate, promptText, imageUrl, aspectRatio, fb, resolution)
-        )
-      );
-    }
+    const fb = fallbackModelId(modelId);
+    const outputs = await runBatch(
+      numOutputs,
+      () => runOne(replicate, promptText, imageUrl, aspectRatio, modelId, resolution),
+      () => runOne(replicate, promptText, imageUrl, aspectRatio, fb, resolution),
+      { primary: modelId, fallback: fb }
+    );
     const images = await rehostAll(outputs.map(extractImageUrl));
 
     return NextResponse.json({ images, uploadUrl });

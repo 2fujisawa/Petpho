@@ -1,4 +1,4 @@
-import type { ModelId, VideoModelId } from "@/lib/models";
+import type { ModelId } from "@/lib/models";
 
 export type GeneratedImage = {
   url: string;
@@ -33,24 +33,6 @@ export type EditJob = {
   id: string;
   thumbnailUrl: string;
   model: ModelId;
-  error?: string;
-};
-
-export type GeneratedVideo = {
-  url: string;
-  prompt: string;
-  model?: VideoModelId;
-  // The still it was animated from, when it wasn't plain text-to-video.
-  sourceUrl?: string;
-  createdAt?: number;
-};
-
-// Same shape and reasoning as EditJob — a clip takes minutes, so it has to keep
-// running while you queue more, switch tabs, or go back to editing.
-export type VideoJob = {
-  id: string;
-  thumbnailUrl?: string;
-  model: VideoModelId;
   error?: string;
 };
 

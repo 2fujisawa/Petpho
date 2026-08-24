@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE, sessionToken, safeEqual } from "@/lib/session";
+import {
+  SESSION_COOKIE,
+  SESSION_MAX_AGE_SECONDS,
+  issueSession,
+  passwordMatches,
+} from "@/lib/session";
 import { ConfigError, requireEnv } from "@/lib/env";
+import { invalidBody, readJson } from "@/lib/routeError";
 
 // Best-effort throttle. Serverless instances are short-lived so this isn't a
 // hard guarantee, but it turns an unlimited online guessing loop into a slow
@@ -21,14 +27,8 @@ function rateLimited(ip: string): boolean {
 }
 
 export async function POST(req: NextRequest) {
-  // A malformed body is a bad request, not a server fault, so guard the parse
-  // rather than letting it surface as an unhandled 500.
-  let password: unknown;
-  try {
-    ({ password } = await req.json());
-  } catch {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
-  }
+  const body = await readJson<{ password?: unknown }>(req);
+  if (!body) return invalidBody();
 
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
 
@@ -51,18 +51,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 503 });
   }
 
-  if (typeof password !== "string" || !safeEqual(password, expected)) {
+  const { password } = body;
+  if (typeof password !== "string" || !(await passwordMatches(password, expected))) {
     return NextResponse.json({ error: "Incorrect password" }, { status: 401 });
   }
 
   attempts.delete(ip);
 
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE, await sessionToken(expected), {
+  res.cookies.set(SESSION_COOKIE, await issueSession(expected), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 30, // 30 days
+    maxAge: SESSION_MAX_AGE_SECONDS,
     path: "/",
   });
   return res;

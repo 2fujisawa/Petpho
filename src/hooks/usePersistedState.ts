@@ -33,6 +33,9 @@ export function usePersistedState<T>(
 ): [T, Dispatch<SetStateAction<T>>] {
   const [value, setValue] = useState<T>(initial);
   const skippedInitialSave = useRef(false);
+  // Only ever read inside the load effect, which deliberately runs once per
+  // key — holding it in a ref keeps `initial` out of that effect's deps.
+  const initialRef = useRef(initial);
   // Held in a ref so an inline `trim` arrow doesn't re-run the save effect
   // (and rewrite storage) on every render.
   const trimRef = useRef(trim);
@@ -41,8 +44,15 @@ export function usePersistedState<T>(
   useEffect(() => {
     try {
       const saved = localStorage.getItem(key);
+      if (!saved) return;
+      const parsed = JSON.parse(saved);
+      // Anything of a different shape than the initial value is left over from
+      // an older version of the app. Ignoring it beats handing a component the
+      // wrong type and crashing the whole page on the next render.
+      if (Array.isArray(parsed) !== Array.isArray(initialRef.current)) return;
+      if (typeof parsed !== typeof initialRef.current) return;
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (saved) setValue(JSON.parse(saved));
+      setValue(parsed);
     } catch {}
   }, [key]);
 

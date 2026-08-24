@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { list } from "@vercel/blob";
-import { checkConfig, rejectedMessage, storageMissingMessage, type ConfigIssue } from "@/lib/env";
-import { blobAuth, storageConfigured } from "@/lib/storage";
+import {
+  checkConfig,
+  rejectedMessage,
+  storageMissingMessage,
+  storageRejectedMessage,
+  type ConfigIssue,
+} from "@/lib/env";
+import { blobAuth } from "@/lib/storage";
 
 // Reports whether this deployment is actually able to do its job, so the
 // studio can say so on load rather than letting someone upload a photo, wait,
@@ -40,7 +46,9 @@ export async function GET() {
 
   // Resolved per-request: in a Function the OIDC token is a request header, not
   // an environment variable, so this cannot be answered by checkConfig().
-  const hasStorage = await storageConfigured();
+  const storageAuth = await blobAuth();
+  const hasStorage = Object.keys(storageAuth).length > 0;
+  const storageUsesOidc = "oidcToken" in storageAuth;
   if (!hasStorage) {
     issues.push({
       key: "BLOB_READ_WRITE_TOKEN",
@@ -59,13 +67,13 @@ export async function GET() {
       ? ok
       : rejects("https://api.replicate.com/v1/account", process.env.REPLICATE_API_TOKEN!).then(
           (bad): Rejected | null =>
-            bad ? { key: "REPLICATE_API_TOKEN", feature: "Image and video generation" } : null
+            bad ? { key: "REPLICATE_API_TOKEN", feature: "Image generation" } : null
         ),
     // Goes through the SDK rather than a bare bearer request, so it exercises
     // whichever credential is actually in play — OIDC or a static token.
     brokenKeys.has("BLOB_READ_WRITE_TOKEN")
       ? ok
-      : list({ limit: 1, ...(await blobAuth()) }).then(
+      : list({ limit: 1, ...storageAuth }).then(
           (): Rejected | null => null,
           (): Rejected | null => ({
             key: "BLOB_READ_WRITE_TOKEN",
@@ -80,7 +88,12 @@ export async function GET() {
       key: result.key,
       feature: result.feature,
       problem: "rejected",
-      message: rejectedMessage(result.key),
+      // Storage is the one credential with two possible paths, so its message
+      // has to name the one actually being used.
+      message:
+        result.key === "BLOB_READ_WRITE_TOKEN"
+          ? storageRejectedMessage(storageUsesOidc)
+          : rejectedMessage(result.key),
     });
   }
 

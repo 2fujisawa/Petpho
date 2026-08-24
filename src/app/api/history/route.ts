@@ -6,15 +6,22 @@ import { blobAuth, storageConfigured } from "@/lib/storage";
 // Also returns the original pet photos that were uploaded to produce them, so
 // they can be reused later from any browser — the client's own uploadUrl only
 // lives in localStorage and is lost on a different device.
+//
+// Failure is reported as a 503, never as an empty listing. The client reconciles
+// its local history against this response — dropping anything storage no longer
+// has — so answering "nothing here" when the truth is "couldn't look" would
+// wipe every local entry along with the prompt and model only the browser knows.
 export async function GET() {
   if (!(await storageConfigured())) {
-    return NextResponse.json({ images: [], uploads: [], videos: [] });
+    return NextResponse.json(
+      { error: "Storage is not configured, so there is no history to list." },
+      { status: 503 }
+    );
   }
 
   try {
     const images: { url: string; createdAt: number }[] = [];
     const uploads: { url: string; createdAt: number }[] = [];
-    const videos: { url: string; createdAt: number }[] = [];
     let cursor: string | undefined;
 
     do {
@@ -33,12 +40,9 @@ export async function GET() {
         if (blob.pathname.startsWith("petpho/uploads/")) continue;
         // cutouts/ holds background-removed working copies — internal only
         if (blob.pathname.startsWith("petpho/cutouts/")) continue;
-        // videos/ is its own tab; an .mp4 in the image grid would render as a
-        // permanently broken thumbnail.
-        if (blob.pathname.startsWith("petpho/videos/")) {
-          videos.push({ url: blob.url, createdAt });
-          continue;
-        }
+        // videos/ is left over from the removed video feature. Still skipped so
+        // an old .mp4 can't render as a permanently broken thumbnail in the grid.
+        if (blob.pathname.startsWith("petpho/videos/")) continue;
         images.push({ url: blob.url, createdAt });
       }
       cursor = res.cursor;
@@ -46,10 +50,9 @@ export async function GET() {
 
     images.sort((a, b) => b.createdAt - a.createdAt);
     uploads.sort((a, b) => b.createdAt - a.createdAt);
-    videos.sort((a, b) => b.createdAt - a.createdAt);
-    return NextResponse.json({ images, uploads, videos });
+    return NextResponse.json({ images, uploads });
   } catch (err) {
     console.error("history list failed:", err);
-    return NextResponse.json({ images: [], uploads: [], videos: [] });
+    return NextResponse.json({ error: "Could not read history from storage." }, { status: 503 });
   }
 }
