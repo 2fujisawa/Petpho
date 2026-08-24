@@ -1,0 +1,55 @@
+name: CI
+
+# Runs on every push and pull request. The point of the audit step in
+# particular: the high-severity CVEs this workflow was added for sat unnoticed
+# for weeks because nothing was watching. Now a vulnerable dependency fails the
+# build instead of waiting to be noticed by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Dependencies rot without any code changing, so also check on a schedule —
+  # 07:00 UTC each Monday.
+  schedule:
+    - cron: "0 7 * * 1"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # `ci` not `install`: installs exactly what package-lock.json pins and
+      # fails if the lockfile is out of sync, so CI can't pass against a
+      # dependency tree that no one has committed.
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+        env:
+          # The build imports server modules that read configuration. Real
+          # secrets are never needed to compile, but a value has to exist —
+          # and these are deliberately obvious placeholders.
+          REPLICATE_API_TOKEN: r8_ci_placeholder_not_a_real_token
+          ADMIN_PASSWORD: ci-placeholder
+
+      # Runtime dependencies are the ones an attacker can reach, so those fail
+      # the build. Build-only tooling is reported but doesn't block: a lint
+      # plugin's transitive dependency isn't reachable in production, and
+      # blocking on it would train everyone to ignore a red build.
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Audit build tooling (advisory)
+        run: npm audit --audit-level=high || true
