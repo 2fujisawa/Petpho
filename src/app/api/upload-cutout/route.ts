@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { putBuffer } from "@/lib/storage";
+import { putCutout } from "@/server/storage";
 
-// Stores a hand-refined cutout (brushed in the browser) so compose can
-// reference it by URL like any other image.
+// Stores a pet for the Scene tab, either a hand-refined cutout (brushed in the
+// browser) or an uploaded photo, so it can be used by URL like any other image.
 export async function POST(req: NextRequest) {
   const formData = await req.formData();
   const file = formData.get("image");
@@ -13,8 +13,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
-    // Must stay PNG — the whole point is the alpha channel.
-    const url = await putBuffer(buffer, "image/png", "cutouts");
+    // A cutout must stay PNG — the whole point is the alpha channel.
+    const type = file.type === "image/jpeg" ? "image/jpeg" : "image/png";
+    const url = await putCutout(buffer, type);
     return NextResponse.json({ url });
   } catch (err) {
     console.error("Cutout upload error:", err);

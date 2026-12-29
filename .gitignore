@@ -28,10 +28,8 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files — real secrets never get committed, but the template must be,
-# otherwise a teammate cloning the repo has no idea what to set.
+# env files: real secrets never get committed
 .env*
-!.env.example
 
 # vercel
 .vercel

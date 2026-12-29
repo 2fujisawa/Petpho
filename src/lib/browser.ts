@@ -18,7 +18,7 @@ const ARCHIVE_STEPS: [maxEdge: number, quality: number][] = [
   [1280, 0.75],
 ];
 
-function loadImage(file: File): Promise<HTMLImageElement | null> {
+function loadImage(file: Blob): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = document.createElement("img");
     const url = URL.createObjectURL(file);
@@ -41,6 +41,16 @@ function encode(img: HTMLImageElement, maxEdge: number, quality: number): Promis
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+}
+
+// The copy sent to the model, which needs no more than this. Null if the file
+// isn't an image the browser can open.
+const MODEL_INPUT_EDGE = 1024;
+
+export async function makeModelInput(file: Blob): Promise<File | null> {
+  const img = await loadImage(file);
+  const blob = img && (await encode(img, MODEL_INPUT_EDGE, 0.85));
+  return blob && new File([blob], "photo.jpg", { type: "image/jpeg" });
 }
 
 export async function makeArchiveFile(file: File): Promise<File> {

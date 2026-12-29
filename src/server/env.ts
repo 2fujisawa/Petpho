@@ -14,7 +14,7 @@ export class ConfigError extends Error {
   }
 }
 
-export type EnvKey = "REPLICATE_API_TOKEN" | "BLOB_READ_WRITE_TOKEN" | "ADMIN_PASSWORD";
+type EnvKey = "REPLICATE_API_TOKEN" | "BLOB_READ_WRITE_TOKEN" | "ADMIN_PASSWORD";
 
 type Spec = {
   // What breaks without it, in the user's terms.

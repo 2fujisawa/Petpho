@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getReplicate } from "@/lib/replicate";
-import { errorResponse, invalidBody, readJson } from "@/lib/routeError";
-import { applyMaskAsAlpha } from "@/lib/cutout";
-import { putBuffer } from "@/lib/storage";
-import { runModel } from "@/lib/replicateRun";
+import { getReplicate, withModelUrl } from "@/server/replicate";
+import { errorResponse, invalidBody, readJson } from "@/server/routeError";
+import { applyMaskAsAlpha } from "@/server/cutout";
+import { putCutout } from "@/server/storage";
+import { runModel } from "@/server/replicateRun";
 
 // Grounding DINO + SAM, prompt-targeted segmentation. Saliency-based removers
 // (RMBG/BiRefNet) treat a bold graphic backdrop — like the orange disc behind
@@ -38,11 +38,13 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const output = await runModel(replicate, GROUNDED_SAM, {
-      image: imageUrl,
-      mask_prompt: MASK_PROMPT,
-      negative_mask_prompt: "",
-    });
+    const output = await withModelUrl(replicate, imageUrl, (image) =>
+      runModel(replicate, GROUNDED_SAM, {
+        image,
+        mask_prompt: MASK_PROMPT,
+        negative_mask_prompt: "",
+      })
+    );
 
     const urls = (Array.isArray(output) ? output : [output]).map(String);
     const maskUrl = urls[MASK_INDEX];
@@ -61,7 +63,7 @@ export async function POST(req: NextRequest) {
     );
 
     // Must stay a PNG — a jpg round-trip would flatten the transparency away.
-    const url = await putBuffer(cutout, "image/png", "cutouts");
+    const url = await putCutout(cutout, "image/png");
 
     return NextResponse.json({ url });
   } catch (err) {

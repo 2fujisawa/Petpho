@@ -131,6 +131,9 @@ export const getModelConfig = (id: string) => pick(MODELS, id);
 export const getEditModelConfig = (id: string) => pick(EDIT_MODELS, id);
 export const getComposeModelConfig = (id: string) => pick(COMPOSE_MODELS, id);
 
+// A model's name whatever it was used for. Null for ids no longer offered.
+export const getModelName = (id: string) => CATALOG.find((m) => m.id === id)?.name ?? null;
+
 export function buildImageInput(
   config: ModelConfig,
   imageValue: string

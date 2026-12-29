@@ -52,18 +52,38 @@ export function describeModelError(err: unknown, modelName: string): string {
   return cleaned || raw;
 }
 
-// Wraps replicate.run with backoff on transient provider failures. Retries only
-// fire on a *failed* prediction, so a retry is a fresh attempt rather than a
-// duplicate of work that already succeeded.
+// replicate.run, but announcing the job's ID as soon as it exists, so it can be
+// cancelled from outside. The SDK holds the ID back until its first wait is over.
+async function runAnnounced(
+  replicate: Replicate,
+  model: string,
+  input: Record<string, unknown>,
+  onStart: (id: string) => void
+): Promise<unknown> {
+  const started = await replicate.predictions.create({ model, input });
+  onStart(started.id);
+  // "aborted" is a job cancelled before it began. The SDK's own polling doesn't
+  // count that as finished, so it has to be told to stop.
+  const done = await replicate.wait(started, {}, async (p) => p.status === "aborted");
+  if (done.status === "canceled" || done.status === "aborted") throw new Error("Cancelled");
+  if (done.status === "failed") throw new Error(`Prediction failed: ${done.error}`);
+  return done.output;
+}
+
+// Runs a model with backoff on transient provider failures. Retries only fire on
+// a *failed* prediction, so a retry is a fresh attempt rather than a duplicate
+// of work that already succeeded.
 export async function runModel(
   replicate: Replicate,
   modelId: string,
   input: Record<string, unknown>,
-  { retries = 2 }: { retries?: number } = {}
+  { retries = 2, onStart }: { retries?: number; onStart?: (id: string) => void } = {}
 ): Promise<unknown> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await replicate.run(modelId as `${string}/${string}`, { input });
+      return onStart
+        ? await runAnnounced(replicate, modelId, input, onStart)
+        : await replicate.run(modelId as `${string}/${string}`, { input });
     } catch (err) {
       if (attempt >= retries || !isTransientModelError(err)) throw err;
       // 4s then 10s. Long enough for a capacity spike to drain, short enough

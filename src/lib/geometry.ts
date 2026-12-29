@@ -1,5 +1,8 @@
 import type { CSSProperties } from "react";
 
+// Output shapes offered in every workflow.
+export const ASPECT_RATIOS = ["4:3", "3:4", "16:9", "9:16"];
+
 export function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }

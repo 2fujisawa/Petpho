@@ -1,4 +1,7 @@
 import type { ModelId } from "@/lib/models";
+import type { StyleId } from "@/lib/styles";
+
+export type StudioTab = "generate" | "dashboard" | "history" | "scene" | "originals";
 
 export type GeneratedImage = {
   url: string;
@@ -6,6 +9,8 @@ export type GeneratedImage = {
   // Absent on items recovered from Blob storage on another device — storage
   // holds the pixels but not the metadata the browser that made them kept.
   model?: ModelId;
+  // Carried through edits and scenes so a watercolor stays a watercolor.
+  style?: StyleId;
   sourceUrl?: string;
   uploadUrl?: string;
   createdAt?: number;
@@ -21,7 +26,6 @@ export type EditorState = {
   model: ModelId;
   aspectRatio: string; // "original" or e.g. "16:9" — non-original outpaints the canvas
   resolution: string; // "original" or e.g. "2K" — non-original upscales the result
-  loading: boolean;
   error: string | null;
 };
 
@@ -45,3 +49,7 @@ export type ConfigIssue = {
   problem: "missing" | "malformed" | "rejected";
   message: string;
 };
+
+// What /api/generate sends back, one per line.
+export type GenerateResult = { images: string[]; models: ModelId[]; uploadUrl: string | null };
+export type GenerateMessage = { job: string } | { error: string } | GenerateResult;

@@ -1,6 +1,6 @@
 import { list } from "@vercel/blob";
 import { NextResponse } from "next/server";
-import { blobAuth, storageConfigured } from "@/lib/storage";
+import { blobAuth, storageConfigured } from "@/server/storage";
 
 // Lists generated images stored in Blob so history survives across browsers/devices.
 // Also returns the original pet photos that were uploaded to produce them, so

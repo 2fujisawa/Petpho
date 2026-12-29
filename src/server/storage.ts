@@ -1,5 +1,6 @@
 import { put } from "@vercel/blob";
 import { headers } from "next/headers";
+import sharp from "./sharpConfig";
 
 // Every upload lands under this prefix; /api/history lists it and sorts by
 // sub-folder. `null` = the generated-image gallery itself.
@@ -106,7 +107,7 @@ async function putBlob(pathname: string, body: Buffer | ArrayBuffer, contentType
 // client happily saves it to history as though it were permanent, and it turns
 // into a dead "Expired" card that can never be recovered — the bytes are gone.
 // So: retry before giving up, and always say loudly when it didn't work.
-export async function rehost(replicateUrl: string): Promise<string> {
+async function rehost(replicateUrl: string): Promise<string> {
   if (!(await storageConfigured())) {
     console.error("rehost: storage not configured — image will expire in ~1h");
     return replicateUrl;
@@ -135,7 +136,7 @@ export async function rehostAll(urls: string[]): Promise<string[]> {
 // Stores working artefacts (source uploads, cutouts) in a sub-folder so they
 // stay out of the generated-image gallery. Throws with the real reason —
 // callers whose whole job is the upload should let that reach the user.
-export async function putBuffer(
+async function putBuffer(
   buffer: Buffer,
   contentType: string,
   folder: Exclude<Folder, null> = "uploads"
@@ -163,6 +164,16 @@ export async function rehostBuffer(
   } catch {
     return null;
   }
+}
+
+// Stores a pet for the Scene tab. If storage is down, the image itself goes back
+// to the browser as a data URL, so the scene can still be finished. WebP keeps
+// the transparency at a fraction of a PNG's size.
+export async function putCutout(buffer: Buffer, contentType: string): Promise<string> {
+  const stored = await rehostBuffer(buffer, contentType, "cutouts");
+  if (stored) return stored;
+  const webp = await sharp(buffer).webp({ quality: 95 }).toBuffer();
+  return `data:image/webp;base64,${webp.toString("base64")}`;
 }
 
 // Same top-level path as rehost() (so it shows up in /api/history like any

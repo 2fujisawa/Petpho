@@ -21,7 +21,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version-file: .nvmrc
+          node-version: 24
           cache: npm
 
       # `ci` not `install`: installs exactly what package-lock.json pins and
@@ -46,6 +46,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Test
+        run: npm test
 
       - name: Build
         run: npm run build

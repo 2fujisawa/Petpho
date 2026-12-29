@@ -108,7 +108,7 @@ export const InpaintCanvas = forwardRef<
   }
 
   return (
-    <div className="absolute inset-0 select-none rounded-2xl overflow-hidden ring-1 ring-orange-400/25">
+    <div className="absolute inset-0 select-none rounded-2xl overflow-hidden ring-1 ring-brand/25">
       <img src={imageUrl} alt="Inpaint target" className="w-full h-full block object-contain" draggable={false}
         onLoad={(e) => {
           const img = e.currentTarget;
@@ -130,7 +130,7 @@ export const InpaintCanvas = forwardRef<
         onPointerLeave={() => { endStroke(); setCursor(null); }} />
       {interactive && cursor && (
         <div
-          className="pointer-events-none absolute rounded-full border-2 border-orange-400 bg-orange-400/10"
+          className="pointer-events-none absolute rounded-full border-2 border-brand bg-brand/10"
           style={{
             left: cursor.x,
             top: cursor.y,

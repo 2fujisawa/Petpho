@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { del } from "@vercel/blob";
-import { blobAuth } from "@/lib/storage";
-import { invalidBody, readJson } from "@/lib/routeError";
+import { blobAuth } from "@/server/storage";
+import { invalidBody, readJson } from "@/server/routeError";
 
 export async function POST(req: NextRequest) {
   const body = await readJson<{ url?: unknown }>(req);

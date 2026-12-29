@@ -1,14 +1,8 @@
 # Petpho Gen
 
-An internal AI image studio built for the [Petpho](https://petpho.com) team.
-
 Petpho is a Japanese service where customers submit photos of their own pets to be turned into artwork. This is the tool the team uses to make it: upload a photo, render it as a Pixar-style 3D character, refine it, place it into a scene, and keep every result in permanent storage.
 
 Private admin tool — one shared password gates the whole app.
-
-![The password gate](docs/01-login.png)
-
-![The studio](docs/02-create.png)
 
 ## What it does
 
@@ -22,13 +16,13 @@ Private admin tool — one shared password gates the whole app.
 
 **Every provider has a different shape.** Flux takes `input_image`, Nano Banana takes `image_input` as an array, GPT Image 2 calls its quality knob `quality` instead of `resolution`. [`lib/models.ts`](src/lib/models.ts) describes each model once and derives the generate / edit / compose lists from it, so adding a model is a one-entry change. Unsupported aspect ratios snap to the closest one a model does accept.
 
-**Model output URLs expire in about an hour.** A result saved straight from the provider is a dead image the next day, unrecoverably. [`lib/storage.ts`](src/lib/storage.ts) copies every result into Blob storage with retries, and says so loudly when archiving fails.
+**Model output URLs expire in about an hour.** A result saved straight from the provider is a dead image the next day, unrecoverably. [`server/storage.ts`](src/server/storage.ts) copies every result into Blob storage with retries, and says so loudly when archiving fails.
 
-**Providers run out of capacity,** and Replicate reports it as a *failed prediction* carrying the provider's text — not an HTTP status. [`lib/replicateRun.ts`](src/lib/replicateRun.ts) matches on the message and retries with backoff, but only for capacity errors; a rejected prompt fails identically however many times you ask. If retries don't clear it, the job falls back to a different provider, and only the outputs that actually failed are re-run.
+**Providers run out of capacity,** and Replicate reports it as a _failed prediction_ carrying the provider's text — not an HTTP status. [`server/replicateRun.ts`](src/server/replicateRun.ts) matches on the message and retries with backoff, but only for capacity errors; a rejected prompt fails identically however many times you ask. If retries don't clear it, the job falls back to a different provider, and only the outputs that actually failed are re-run.
 
 **A brushed mask means different things to different models.** Flux Fill Pro repaints strictly inside it. The others rewrite the whole frame, so the brushed region is composited onto the image as a translucent tint and described in words instead. Outpainting keeps two separate masks, or the edit prompt bleeds across the new border.
 
-**Misconfiguration should be legible.** [`lib/env.ts`](src/lib/env.ts) knows what each variable is for and how to fix a broken one. `/api/status` exercises every credential against its provider and the studio warns on load — so a revoked token is a sentence you can act on, not a raw error thrown at someone mid-job.
+**Misconfiguration should be legible.** [`server/env.ts`](src/server/env.ts) knows what each variable is for and how to fix a broken one. `/api/status` exercises every credential against its provider and the studio warns on load — so a revoked token is a sentence you can act on, not a raw error thrown at someone mid-job.
 
 ## Stack
 
@@ -40,7 +34,7 @@ Next.js API routes are the backend: they hold the credentials, run sharp for com
 
 ```bash
 npm install
-vercel env pull   # or fill in .env.local by hand — see .env.example
+vercel env pull   # or fill in .env.local by hand
 npm run dev
 ```
 

@@ -1,31 +1,31 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getReplicate } from "@/lib/replicate";
-import { errorResponse } from "@/lib/routeError";
+import { after, NextRequest, NextResponse } from "next/server";
+import { getReplicate } from "@/server/replicate";
+import { errorResponse } from "@/server/routeError";
 import {
   getModelConfig,
   buildImageInput,
   extractImageUrl,
+  resolveComposeAspectRatio,
   resolveResolution,
   DEFAULT_MODEL,
-  COMPOSE_MODELS,
-  getComposeModelConfig,
-  buildComposeImageInput,
-  type ModelConfig,
+  type ModelId,
 } from "@/lib/models";
-import { getStyleConfig, buildStylePrompt, buildStyleBackgroundPrompt } from "@/lib/styles";
-import { rehostAll, rehostBuffer } from "@/lib/storage";
-import { runModel, isTransientModelError } from "@/lib/replicateRun";
+import { getStyleConfig, buildExtendPrompt, buildStylePrompt } from "@/lib/styles";
+import type { GenerateMessage } from "@/types/studio";
+import { padToShape, shrinkIntoFrame } from "@/server/frame";
+import { imageSize } from "@/server/sharpConfig";
+import { rehostAll, rehostBuffer } from "@/server/storage";
+import { describeModelError, runModel, isTransientModelError } from "@/server/replicateRun";
 
-// Retry/backoff lives in runModel — this used to match only on "429", which
-// never fires for the capacity failure providers actually send back
-// ("ModelRateLimitError … E003"), so the retry was effectively dead code.
+// One render. Retry and backoff live in runModel.
 function runOne(
   replicate: ReturnType<typeof getReplicate>,
   prompt: string,
   dataUrl: string,
   aspectRatio: string,
   modelId: string,
-  resolutionChoice: string | undefined
+  resolutionChoice: string | undefined,
+  onStart: (id: string) => void
 ): Promise<unknown> {
   const config = getModelConfig(modelId);
   // Omitted entirely for models with no resolution control, so we never send
@@ -39,7 +39,7 @@ function runOne(
     ...(resolution ? { [config.resolutionParam ?? "resolution"]: resolution } : {}),
     ...config.extraInput,
     ...buildImageInput(config, dataUrl),
-  });
+  }, { onStart });
 }
 
 // When a provider is at capacity (E003 etc.) even after runModel's retries,
@@ -61,9 +61,11 @@ async function runBatch(
   primary: () => Promise<unknown>,
   fallback: () => Promise<unknown>,
   names: { primary: string; fallback: string }
-): Promise<unknown[]> {
+): Promise<{ output: unknown; model: string }[]> {
   const settled = await Promise.allSettled(Array.from({ length: count }, primary));
-  const done = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const done = settled.flatMap((r) =>
+    r.status === "fulfilled" ? [{ output: r.value, model: names.primary }] : []
+  );
   const failures = settled.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
   if (failures.length === 0) return done;
 
@@ -76,7 +78,9 @@ async function runBatch(
     `${names.primary} at capacity for ${failures.length}/${count} output(s) — retrying those on ${names.fallback}`
   );
   const retried = await Promise.allSettled(Array.from({ length: failures.length }, fallback));
-  const rescued = retried.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+  const rescued = retried.flatMap((r) =>
+    r.status === "fulfilled" ? [{ output: r.value, model: names.fallback }] : []
+  );
   const retryErrors = retried.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
 
   // Everything failed both ways: there is nothing to return, so report why.
@@ -101,6 +105,14 @@ export const maxDuration = 300;
 const MAX_MODEL_INPUT_BYTES = 8 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 12 * 1024 * 1024;
 
+// Paints only inside its mask, which no other model here can promise.
+const EXTEND_MODEL = "black-forest-labs/flux-fill-pro";
+
+// Says "keep the size" for a zoomed-out pet. Asking for the final framing in one
+// go doesn't work: the models zoom straight back in on the pet.
+const KEEP_FRAMING =
+  ". Keep the framing of the input photo exactly: the same pose, with the whole pet at the same size and position. Do not zoom in or crop.";
+
 export async function POST(req: NextRequest) {
   // Fails here, before the upload is read or any model runs, when the
   // deployment has no usable Replicate token.
@@ -114,17 +126,20 @@ export async function POST(req: NextRequest) {
   const formData = await req.formData();
   const file = formData.get("photo");
   const prompt = formData.get("prompt");
-  const aspectRatio = (formData.get("aspectRatio") as string) || "3:4";
+  const requestedRatio = String(formData.get("aspectRatio") ?? "");
+  const aspectRatio = /^\d+:\d+$/.test(requestedRatio) ? requestedRatio : "3:4";
+  // Pet size in the frame, in %. Anything missing or odd means full size.
+  const requestedZoom = Math.round(Number(formData.get("photoZoom")));
+  const zoom = requestedZoom >= 10 && requestedZoom < 100 ? requestedZoom : 100;
   // A blank or non-numeric value used to yield NaN, which made Array.from
   // produce an empty run list — a 200 response with zero images and no error.
   const requestedOutputs = Number.parseInt(String(formData.get("numOutputs") ?? "1"), 10);
   const numOutputs = Number.isFinite(requestedOutputs)
     ? Math.min(Math.max(requestedOutputs, 1), 4)
     : 1;
-  const modelId = (formData.get("model") as string) || DEFAULT_MODEL;
+  const modelId = getModelConfig((formData.get("model") as string) || DEFAULT_MODEL).id;
   const style = getStyleConfig(formData.get("style") as string | null);
   const resolution = (formData.get("resolution") as string) || undefined;
-  const backgroundPhoto = formData.get("backgroundPhoto");
 
   if (!file || !(file instanceof Blob)) {
     return NextResponse.json({ error: "No photo provided" }, { status: 400 });
@@ -137,8 +152,8 @@ export async function POST(req: NextRequest) {
   const buffer = Buffer.from(await file.arrayBuffer());
 
   // What gets kept in the Originals library. The `photo` field has already been
-  // downscaled and padded onto an aspect-ratio canvas for the model, so archive
-  // the untouched upload when the client sends it and only fall back otherwise.
+  // downscaled for the model, so archive the untouched upload when the client
+  // sends it and only fall back otherwise.
   const originalPhoto = formData.get("originalPhoto");
   const hasOriginal =
     originalPhoto instanceof Blob &&
@@ -151,78 +166,99 @@ export async function POST(req: NextRequest) {
 
   const promptText = buildStylePrompt(style, prompt ? String(prompt) : "");
 
-  let uploadedFile: Awaited<ReturnType<typeof replicate.files.create>> | null = null;
-  let uploadedBackground: Awaited<ReturnType<typeof replicate.files.create>> | null = null;
+  async function generate(send: (message: GenerateMessage) => void) {
+    const onStart = (job: string) => send({ job });
+    // Every temp upload we make, so the finally block can clean all of them up.
+    const uploads: Awaited<ReturnType<typeof replicate.files.create>>[] = [];
+    const upload = async (body: Buffer, type: string) => {
+      const uploaded = await replicate.files.create(new Blob([new Uint8Array(body)], { type }));
+      uploads.push(uploaded);
+      return uploaded.urls.get;
+    };
 
-  try {
-    const [uploadedFileResult, uploadUrl] = await Promise.all([
-      replicate.files.create(new Blob([buffer], { type: mimeType })),
-      // Genuine full-size reference photos go in originals/. Without one, all
-      // we have is the padded canvas built for the model — still worth keeping,
-      // but it isn't the user's photo, so it stays out of the Originals tab.
-      rehostBuffer(archiveBuffer, archiveType, hasOriginal ? "originals" : "uploads"),
-    ]);
-    uploadedFile = uploadedFileResult;
-    const imageUrl = uploadedFile.urls.get;
-
-    // Two-image flow: pet photo + uploaded background image
-    if (backgroundPhoto instanceof Blob && backgroundPhoto.size > 0) {
-      const bgBuffer = Buffer.from(await backgroundPhoto.arrayBuffer());
-      uploadedBackground = await replicate.files.create(
-        new Blob([bgBuffer], { type: backgroundPhoto.type || "image/jpeg" })
+    // Second step for a zoomed-out pet: shrink the finished portrait to the size
+    // picked, then paint only the empty space around it.
+    async function extend(portraitUrl: string, photoSize: { width: number; height: number }) {
+      const res = await fetch(portraitUrl);
+      if (!res.ok) throw new Error("Could not read the finished portrait");
+      const { canvas, mask } = await shrinkIntoFrame(
+        Buffer.from(await res.arrayBuffer()), photoSize, aspectRatio, zoom
       );
-
-      const bgPrompt = buildStyleBackgroundPrompt(style);
-
-      // Honor the user's model choice when it can take two images; Flux
-      // Kontext is single-image only, so it falls back to Nano Banana Pro.
-      const bgPrimary =
-        COMPOSE_MODELS.find((m) => m.id === modelId) ??
-        getComposeModelConfig("google/nano-banana-pro");
-      const bgFallback = getComposeModelConfig(
-        bgPrimary.id === "openai/gpt-image-2" ? "google/nano-banana-pro" : "openai/gpt-image-2"
-      );
-
-      const runBg = (config: ModelConfig) => {
-        const res = resolveResolution(config, resolution);
-        return runModel(replicate, config.id, {
-          prompt: bgPrompt,
-          aspect_ratio: aspectRatio,
-          output_format: config.outputFormat,
-          ...(res ? { [config.resolutionParam ?? "resolution"]: res } : {}),
-          ...config.extraInput,
-          ...buildComposeImageInput(config, [imageUrl, uploadedBackground!.urls.get]),
-        });
-      };
-
-      const outputs = await runBatch(
-        numOutputs,
-        () => runBg(bgPrimary),
-        () => runBg(bgFallback),
-        { primary: bgPrimary.id, fallback: bgFallback.id }
-      );
-      const images = await rehostAll(outputs.map(extractImageUrl));
-      return NextResponse.json({ images, uploadUrl });
+      return runModel(replicate, EXTEND_MODEL, {
+        image: await upload(canvas, "image/jpeg"),
+        mask: await upload(mask, "image/png"),
+        prompt:
+          "If part of the animal is cut off at the edge of the existing picture, complete its body naturally. " +
+          buildExtendPrompt(style),
+        output_format: "jpg",
+      }, { onStart });
     }
 
-    // Normal single-image flow
-    const fb = fallbackModelId(modelId);
-    const outputs = await runBatch(
-      numOutputs,
-      () => runOne(replicate, promptText, imageUrl, aspectRatio, modelId, resolution),
-      () => runOne(replicate, promptText, imageUrl, aspectRatio, fb, resolution),
-      { primary: modelId, fallback: fb }
-    );
-    const images = await rehostAll(outputs.map(extractImageUrl));
+    try {
+      const zoomedOut = zoom < 100;
+      const photoSize = await imageSize(buffer);
+      const [imageUrl, uploadUrl] = await Promise.all([
+        zoomedOut
+          ? upload(buffer, mimeType)
+          : padToShape(buffer, aspectRatio).then((padded) => upload(padded, "image/jpeg")),
+        // Genuine full-size reference photos go in originals/. Without one, all
+        // we have is the small copy made for the model — still worth keeping, but
+        // it isn't the user's own file, so it stays out of the Originals tab.
+        rehostBuffer(archiveBuffer, archiveType, hasOriginal ? "originals" : "uploads"),
+      ]);
 
-    return NextResponse.json({ images, uploadUrl });
-  } catch (err) {
-    console.error("Replicate error:", err);
-    return errorResponse(err, getModelConfig(modelId).name);
-  } finally {
-    await Promise.all([
-      uploadedFile && replicate.files.delete(uploadedFile.id).catch(() => {}),
-      uploadedBackground && replicate.files.delete(uploadedBackground.id).catch(() => {}),
-    ]);
+      // A zoomed-out portrait is first made in the photo's own shape.
+      const shapeFor = (id: string) =>
+        zoomedOut
+          ? resolveComposeAspectRatio(getModelConfig(id), "auto", photoSize.width, photoSize.height) ?? "match_input_image"
+          : aspectRatio;
+      const render = (id: string) => () =>
+        runOne(replicate, promptText + (zoomedOut ? KEEP_FRAMING : ""), imageUrl, shapeFor(id), id, resolution, onStart);
+
+      const fb = fallbackModelId(modelId);
+      const outputs = await runBatch(numOutputs, render(modelId), render(fb), { primary: modelId, fallback: fb });
+      let finished = outputs.map((o) => ({ url: extractImageUrl(o.output), model: o.model as ModelId }));
+
+      if (zoomedOut) {
+        // One that fails shouldn't take the others with it.
+        const extended = await Promise.allSettled(
+          finished.map(async ({ url, model }) => ({ url: extractImageUrl(await extend(url, photoSize)), model }))
+        );
+        finished = extended.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+        const failure = extended.find((r) => r.status === "rejected");
+        if (failure && finished.length === 0) throw failure.reason;
+      }
+
+      const images = await rehostAll(finished.map((f) => f.url));
+      send({ images, models: finished.map((f) => f.model), uploadUrl });
+    } catch (err) {
+      console.error("Replicate error:", err);
+      send({ error: describeModelError(err, getModelConfig(modelId).name) });
+    } finally {
+      await Promise.all(uploads.map((f) => replicate.files.delete(f.id).catch(() => {})));
+    }
   }
+
+  // One JSON message per line: the ID of each AI job as it starts, so the studio
+  // can cancel it, then the images or an error.
+  const encoder = new TextEncoder();
+  let connected = true;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const work = generate((message) => {
+        if (connected) controller.enqueue(encoder.encode(`${JSON.stringify(message)}\n`));
+      }).finally(() => {
+        if (connected) controller.close();
+      });
+      // Finish and archive the images even if the page is closed or refreshed
+      // meanwhile; they turn up in the gallery next time it loads.
+      after(() => work);
+    },
+    cancel() {
+      connected = false;
+    },
+  });
+  return new Response(stream, {
+    headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store, no-transform" },
+  });
 }

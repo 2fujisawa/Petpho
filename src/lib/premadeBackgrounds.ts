@@ -1,4 +1,4 @@
-export type PremadeBackground = {
+type PremadeBackground = {
   id: string;
   name: string;
   file: string;

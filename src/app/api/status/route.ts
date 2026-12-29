@@ -6,8 +6,8 @@ import {
   storageMissingMessage,
   storageRejectedMessage,
   type ConfigIssue,
-} from "@/lib/env";
-import { blobAuth } from "@/lib/storage";
+} from "@/server/env";
+import { blobAuth } from "@/server/storage";
 
 // Reports whether this deployment is actually able to do its job, so the
 // studio can say so on load rather than letting someone upload a photo, wait,

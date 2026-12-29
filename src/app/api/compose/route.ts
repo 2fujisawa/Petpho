@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getReplicate } from "@/lib/replicate";
-import { errorResponse } from "@/lib/routeError";
-import sharp, { imageSize } from "@/lib/sharpConfig";
+import { getReplicate, withModelUrl } from "@/server/replicate";
+import { errorResponse } from "@/server/routeError";
+import sharp, { imageSize } from "@/server/sharpConfig";
 import { clamp } from "@/lib/geometry";
-import { rehostAll } from "@/lib/storage";
-import { runModel, isTransientModelError } from "@/lib/replicateRun";
+import { rehostAll } from "@/server/storage";
+import { getStyleConfig } from "@/lib/styles";
+import { runModel, isTransientModelError } from "@/server/replicateRun";
 import {
   getComposeModelConfig,
   buildComposeImageInput,
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest) {
   const sourceImageUrl = formData.get("sourceImageUrl") as string;
   const backgroundPhoto = formData.get("backgroundPhoto");
   const modelId = (formData.get("model") as string) || DEFAULT_COMPOSE_MODEL;
+  const style = getStyleConfig(formData.get("style") as string | null);
   const aspectRatioChoice = (formData.get("aspectRatio") as string) || "auto";
   const resolutionChoice = (formData.get("resolution") as string) || undefined;
   const petX = clamp(parseFloat((formData.get("petX") as string) || "50"), 0, 100);
@@ -49,7 +51,7 @@ export async function POST(req: NextRequest) {
       Buffer.from(await backgroundPhoto.arrayBuffer()),
       fetch(sourceImageUrl),
     ]);
-    if (!petRes.ok) throw new Error("Could not load the Pixar pet image");
+    if (!petRes.ok) throw new Error("Could not load the pet image");
     const petBuffer = Buffer.from(await petRes.arrayBuffer());
 
     const { width: bgWidth, height: bgHeight } = await imageSize(bgBuffer);
@@ -79,9 +81,9 @@ export async function POST(req: NextRequest) {
       new Blob([new Uint8Array(compositeBuffer)], { type: "image/jpeg" })
     );
 
-    const prompt = `The second image shows a Pixar 3D animated character in full detail — preserve its exact appearance, colors, features, and animation style. The first image is a rough placement composite showing that character pasted onto a background scene at a specific position and size. Blend the character into the scene naturally at that exact position and size: add matching lighting and shadows, smooth the edges, and correct perspective so it looks like a single cohesive Pixar movie still. Do not move, resize, or change the pose of the character from where it appears in the first image. Cinematic quality.`;
+    const prompt = `The second image shows a ${style.subject} in full detail — preserve its exact appearance, colors, features, and ${style.id === "pixar" ? "animation" : "painting"} style. The first image is a rough placement composite showing that character pasted onto a background scene at a specific position and size. Blend the character into the scene naturally at that exact position and size: add matching lighting and shadows, smooth the edges, and correct perspective so it looks like a single cohesive ${style.artwork}. Do not move, resize, or change the pose of the character from where it appears in the first image.${style.id === "pixar" ? " Cinematic quality." : ""}`;
 
-    const runCompose = (cfg: ModelConfig) => {
+    const runCompose = (cfg: ModelConfig, petUrl: string) => {
       const aspectRatio = resolveComposeAspectRatio(cfg, aspectRatioChoice, bgWidth, bgHeight);
       const resolution = resolveResolution(cfg, resolutionChoice);
       return runModel(replicate, cfg.id, {
@@ -90,26 +92,29 @@ export async function POST(req: NextRequest) {
         ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
         ...(resolution ? { [cfg.resolutionParam ?? "resolution"]: resolution } : {}),
         ...cfg.extraInput,
-        ...buildComposeImageInput(cfg, [uploadedComposite!.urls.get, sourceImageUrl]),
+        ...buildComposeImageInput(cfg, [uploadedComposite!.urls.get, petUrl]),
       });
     };
 
-    let output: unknown;
-    try {
-      output = await runCompose(config);
-    } catch (err) {
-      if (!isTransientModelError(err)) throw err;
-      // Capacity crunches are provider-wide, so the rescue model must come
-      // from a different provider than the one that just failed.
-      const fallback = getComposeModelConfig(
-        config.id === "openai/gpt-image-2" ? "google/nano-banana-pro" : "openai/gpt-image-2"
-      );
-      console.warn(`${config.id} at capacity — falling back to ${fallback.id}`);
-      output = await runCompose(fallback);
-    }
+    let renderedBy = config.id;
+    const output = await withModelUrl(replicate, sourceImageUrl, async (petUrl) => {
+      try {
+        return await runCompose(config, petUrl);
+      } catch (err) {
+        if (!isTransientModelError(err)) throw err;
+        // Capacity crunches are provider-wide, so the rescue model must come
+        // from a different provider than the one that just failed.
+        const fallback = getComposeModelConfig(
+          config.id === "openai/gpt-image-2" ? "google/nano-banana-pro" : "openai/gpt-image-2"
+        );
+        console.warn(`${config.id} at capacity — falling back to ${fallback.id}`);
+        renderedBy = fallback.id;
+        return runCompose(fallback, petUrl);
+      }
+    });
 
     const images = await rehostAll([extractImageUrl(output)]);
-    return NextResponse.json({ images });
+    return NextResponse.json({ images, model: renderedBy });
   } catch (err) {
     console.error("Compose error:", err);
     return errorResponse(err, config.name);

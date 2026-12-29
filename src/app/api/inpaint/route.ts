@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getReplicate } from "@/lib/replicate";
-import { errorResponse, invalidBody, readJson } from "@/lib/routeError";
-import sharp, { imageSize } from "@/lib/sharpConfig";
+import { getReplicate } from "@/server/replicate";
+import { errorResponse, invalidBody, readJson } from "@/server/routeError";
+import sharp, { imageSize } from "@/server/sharpConfig";
 import { clamp } from "@/lib/geometry";
-import { rehostAll, rehostGeneratedBuffer } from "@/lib/storage";
-import { runModel } from "@/lib/replicateRun";
+import { rehostAll, rehostGeneratedBuffer } from "@/server/storage";
+import { buildExtendPrompt, getStyleConfig } from "@/lib/styles";
+import { runModel } from "@/server/replicateRun";
 import {
   getEditModelConfig,
   buildComposeImageInput,
@@ -49,6 +50,7 @@ export async function POST(req: NextRequest) {
     photoScale?: number;
     model?: string;
     resolution?: string;
+    style?: string;
   }>(req);
   if (!body) return invalidBody();
 
@@ -164,8 +166,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const styleSuffix =
-      "big expressive eyes, smooth 3D render, cinematic lighting, vibrant colors, Pixar movie quality";
+    // Images recovered from storage carry no style, so they read as Pixar.
+    const style = getStyleConfig(typeof body.style === "string" ? body.style : null);
     const userPrompt = prompt.trim();
     let output: unknown;
 
@@ -184,12 +186,7 @@ export async function POST(req: NextRequest) {
         const extended = await runModel(replicate, config.id, {
           image: await upload(imgBuffer, imgType),
           mask: await upload(outpaintMaskBuffer, "image/png"),
-          prompt:
-            "Seamlessly extend and continue the existing background scene outward to fill the " +
-            "empty area, matching its colours, lighting, textures and perspective exactly. " +
-            "Pure background continuation only — do not add any new subject, object, character, " +
-            "text, pattern, frame or decoration. " +
-            `Disney Pixar 3D animated style, ${styleSuffix}.`,
+          prompt: buildExtendPrompt(style),
           output_format: config.outputFormat,
         });
         const extRes = await fetch(extractImageUrl(extended));
@@ -214,7 +211,7 @@ export async function POST(req: NextRequest) {
         output = await runModel(replicate, config.id, {
           image: await upload(imgBuffer, imgType),
           mask: await upload(maskBuffer, "image/png"),
-          prompt: `Disney Pixar 3D animated style, ${userPrompt}, ${styleSuffix}`,
+          prompt: `${style.prefix}, ${userPrompt}, ${style.details}`,
           output_format: config.outputFormat,
         });
       }
@@ -268,7 +265,7 @@ export async function POST(req: NextRequest) {
       output = await runModel(replicate, config.id, {
         prompt:
           `Edit this photo in place. ${editClause}${framingClause}` +
-          `Match the existing Disney Pixar 3D animated style: ${styleSuffix}.`,
+          `Match the existing ${style.prefix}: ${style.details}.`,
         output_format: config.outputFormat,
         ...(aspect ? { aspect_ratio: aspect } : {}),
         ...(nativeRes ? { [config.resolutionParam ?? "resolution"]: nativeRes } : {}),

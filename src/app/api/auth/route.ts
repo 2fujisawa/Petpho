@@ -4,9 +4,9 @@ import {
   SESSION_MAX_AGE_SECONDS,
   issueSession,
   passwordMatches,
-} from "@/lib/session";
-import { ConfigError, requireEnv } from "@/lib/env";
-import { invalidBody, readJson } from "@/lib/routeError";
+} from "@/server/session";
+import { ConfigError, requireEnv } from "@/server/env";
+import { invalidBody, readJson } from "@/server/routeError";
 
 // Best-effort throttle. Serverless instances are short-lived so this isn't a
 // hard guarantee, but it turns an unlimited online guessing loop into a slow
