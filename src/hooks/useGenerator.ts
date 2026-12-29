@@ -10,8 +10,9 @@ import { type GeneratedImage } from "@/types/studio";
 export type Pending = { count: number; aspectRatio: string; model: ModelId; startedAt: number };
 
 // Create tab: the photo being worked on, its settings, and the generate call.
-export function useGenerator({ addImages, onStart, pasteEnabled }: {
+export function useGenerator({ addImages, onAiResult, onStart, pasteEnabled }: {
   addImages: (images: GeneratedImage[]) => void;
+  onAiResult: (error?: string) => void;
   // A new photo or a new generation: whatever was on the stage steps aside.
   onStart: () => void;
   // Only while Create is on screen — elsewhere a paste belongs to something else.
@@ -173,8 +174,12 @@ export function useGenerator({ addImages, onStart, pasteEnabled }: {
       const source = { photo: URL.createObjectURL(photo), preview: photoPreview };
       setMadeFrom((prev) => ({ ...prev, ...Object.fromEntries(newImages.map((img) => [img.url, source])) }));
       addImages(newImages);
+      onAiResult(data.shortfall);
     } catch (err) {
-      if (!run.cancelled) setError(err instanceof Error ? err.message : "Something went wrong");
+      if (run.cancelled) return;
+      const message = err instanceof Error ? err.message : "Something went wrong";
+      setError(message);
+      onAiResult(message);
     } finally {
       // After a cancel, a newer generation may own these by now.
       if (runRef.current === run) {

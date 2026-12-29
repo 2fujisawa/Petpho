@@ -11,11 +11,12 @@ import {
   type ModelId,
 } from "@/lib/models";
 import { getStyleConfig, buildExtendPrompt, buildStylePrompt } from "@/lib/styles";
+import { CREDIT_MESSAGES } from "@/lib/credits";
 import type { GenerateMessage } from "@/types/studio";
 import { padToShape, shrinkIntoFrame } from "@/server/frame";
 import { imageSize } from "@/server/sharpConfig";
 import { rehostAll, rehostBuffer } from "@/server/storage";
-import { describeModelError, runModel, isTransientModelError } from "@/server/replicateRun";
+import { describeModelError, isOutOfCredit, isTransientModelError, runModel } from "@/server/replicateRun";
 
 // One render. Retry and backoff live in runModel.
 function runOne(
@@ -72,6 +73,8 @@ async function runBatch(
   // Anything that isn't a capacity problem fails identically on a retry, so
   // surface it rather than paying for a second round to learn the same thing.
   const permanent = failures.find((err) => !isTransientModelError(err));
+  // Unless credit ran out part-way: the finished ones are already paid for.
+  if (permanent && done.length > 0 && isOutOfCredit(permanent)) return done;
   if (permanent) throw permanent;
 
   console.warn(
@@ -168,6 +171,11 @@ export async function POST(req: NextRequest) {
 
   async function generate(send: (message: GenerateMessage) => void) {
     const onStart = (job: string) => send({ job });
+    let ranOut = false;
+    const noteCredit = (err: unknown) => {
+      ranOut ||= isOutOfCredit(err);
+      throw err;
+    };
     // Every temp upload we make, so the finally block can clean all of them up.
     const uploads: Awaited<ReturnType<typeof replicate.files.create>>[] = [];
     const upload = async (body: Buffer, type: string) => {
@@ -213,7 +221,7 @@ export async function POST(req: NextRequest) {
           ? resolveComposeAspectRatio(getModelConfig(id), "auto", photoSize.width, photoSize.height) ?? "match_input_image"
           : aspectRatio;
       const render = (id: string) => () =>
-        runOne(replicate, promptText + (zoomedOut ? KEEP_FRAMING : ""), imageUrl, shapeFor(id), id, resolution, onStart);
+        runOne(replicate, promptText + (zoomedOut ? KEEP_FRAMING : ""), imageUrl, shapeFor(id), id, resolution, onStart).catch(noteCredit);
 
       const fb = fallbackModelId(modelId);
       const outputs = await runBatch(numOutputs, render(modelId), render(fb), { primary: modelId, fallback: fb });
@@ -222,7 +230,7 @@ export async function POST(req: NextRequest) {
       if (zoomedOut) {
         // One that fails shouldn't take the others with it.
         const extended = await Promise.allSettled(
-          finished.map(async ({ url, model }) => ({ url: extractImageUrl(await extend(url, photoSize)), model }))
+          finished.map(async ({ url, model }) => ({ url: extractImageUrl(await extend(url, photoSize).catch(noteCredit)), model }))
         );
         finished = extended.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
         const failure = extended.find((r) => r.status === "rejected");
@@ -230,7 +238,10 @@ export async function POST(req: NextRequest) {
       }
 
       const images = await rehostAll(finished.map((f) => f.url));
-      send({ images, models: finished.map((f) => f.model), uploadUrl });
+      send({
+        images, models: finished.map((f) => f.model), uploadUrl,
+        shortfall: ranOut ? CREDIT_MESSAGES.out : undefined,
+      });
     } catch (err) {
       console.error("Replicate error:", err);
       send({ error: describeModelError(err, getModelConfig(modelId).name) });

@@ -12,9 +12,9 @@ import { COMPOSE_MODELS, getComposeModelConfig } from "@/lib/models";
 import { PREMADE_BACKGROUNDS } from "@/lib/premadeBackgrounds";
 import { ModelLogo } from "../ModelLogo";
 import { PetPicker } from "../PetPicker";
-import { SidePanel, type PanelToggle } from "../SidePanel";
+import { SidePanel, type PanelState } from "../SidePanel";
 import { ModelBadge, NotSavedBadge, Pane, RoundAction, Working, picture } from "../Stage";
-import { RatioIcon, RoundChoice, Segmented, checkerboard, errorBox, label, quietPill } from "../ui";
+import { RatioIcon, RoundChoice, Segmented, checkerboard, label, quietPill } from "../ui";
 
 // The buttons under the picture.
 const petAction = `${quietPill} h-14 px-5 text-sm max-xl:px-4 max-sm:h-11 max-sm:text-[13px]`;
@@ -27,7 +27,7 @@ export function SceneView({ compose, library, onOpenImage, banner, panel }: {
   library: Library;
   onOpenImage: (url: string) => void;
   banner: ReactNode;
-  panel: PanelToggle;
+  panel: PanelState;
 }) {
   const {
     backgroundPhoto, backgroundPhotoPreview, selectedPremadeBg, setBgAspect, petPos, setPetPos,
@@ -231,9 +231,7 @@ export function SceneView({ compose, library, onOpenImage, banner, panel }: {
         </section>
       </div>
 
-      <SidePanel name="Scene settings" panel={panel} roomy footer={
-        <>
-          {composeError && <p role="alert" className={errorBox}>{composeError}</p>}
+      <SidePanel name="Scene settings" panel={panel} error={composeError} roomy footer={
           <button type="button" onClick={handleCompose} disabled={composeLoading || removingBg || !backgroundPhoto}
             title={backgroundPhoto ? undefined : "Pick a background first"}
             className="btn-primary flex h-[52px] w-full items-center justify-center gap-2 rounded-full text-sm font-bold text-black disabled:cursor-not-allowed disabled:animate-none disabled:opacity-50">
@@ -241,7 +239,6 @@ export function SceneView({ compose, library, onOpenImage, banner, panel }: {
               ? <><LoaderCircle size={18} aria-hidden className="animate-spin" /> Placing…</>
               : <><Mountain size={18} aria-hidden /> Place in scene</>}
           </button>
-        </>
       }>
         {/* Takes whatever height the other settings leave. */}
         <div className="flex flex-col gap-2.5 lg:min-h-[260px] lg:flex-1 lg:basis-0">

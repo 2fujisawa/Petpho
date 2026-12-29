@@ -9,8 +9,9 @@ import { type InpaintCanvasHandle } from "@/components/studio/canvas/InpaintCanv
 
 // Inpaint editor: the open photo, brush and canvas placement, and the edits
 // running in the background.
-export function useEditor({ addImages, visible }: {
+export function useEditor({ addImages, onAiResult, visible }: {
   addImages: (images: GeneratedImage[]) => void;
+  onAiResult: (error?: string) => void;
   // False while Place in Scene covers the editor and its canvas is unmounted.
   visible: boolean;
 }) {
@@ -117,10 +118,12 @@ export function useEditor({ addImages, visible }: {
         },
       }));
       addImages(newImages);
+      onAiResult();
       setEditJobs((jobs) => jobs.filter((j) => j.id !== job.id));
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
       setEditJobs((jobs) => jobs.map((j) => (j.id === job.id ? { ...j, error: msg } : j)));
+      onAiResult(msg);
     }
   }
 

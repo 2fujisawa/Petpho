@@ -50,6 +50,7 @@ export type ConfigIssue = {
   message: string;
 };
 
-// What /api/generate sends back, one per line.
-export type GenerateResult = { images: string[]; models: ModelId[]; uploadUrl: string | null };
+// What /api/generate sends back, one per line. `shortfall` says why there are
+// fewer images than asked for, when credit ran out part-way.
+export type GenerateResult = { images: string[]; models: ModelId[]; uploadUrl: string | null; shortfall?: string };
 export type GenerateMessage = { job: string } | { error: string } | GenerateResult;

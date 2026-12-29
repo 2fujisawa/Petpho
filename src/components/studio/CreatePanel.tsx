@@ -9,8 +9,8 @@ import { STYLES, getStyleConfig, type StyleId } from "@/lib/styles";
 import { Elapsed } from "./Elapsed";
 import { ModelLogo } from "./ModelLogo";
 import { PromptBox } from "./PromptBox";
-import { SidePanel, type PanelToggle } from "./SidePanel";
-import { RatioIcon, RoundChoice, Segmented, errorBox, label } from "./ui";
+import { SidePanel, type PanelState } from "./SidePanel";
+import { RatioIcon, RoundChoice, Segmented, label } from "./ui";
 
 const STYLE_ICONS: Record<StyleId, LucideIcon> = {
   pixar: Clapperboard,
@@ -24,7 +24,7 @@ export function CreatePanel({ generator, viewed, onGenerate, panel }: {
   // The finished portrait on the stage, which Shape and Pet size then act on.
   viewed: GeneratedImage | null;
   onGenerate: () => void;
-  panel: PanelToggle;
+  panel: PanelState;
 }) {
   const {
     photo, photoPreview, photoZoom, choosePetSize, prompt, setPrompt, aspectRatio, chooseShape,
@@ -34,9 +34,8 @@ export function CreatePanel({ generator, viewed, onGenerate, panel }: {
   const { supportedResolutions, resolutionParam } = getModelConfig(model);
 
   return (
-    <SidePanel name="Portrait settings" panel={panel} footer={
+    <SidePanel name="Portrait settings" panel={panel} error={error} footer={
       <>
-        {error && <div role="alert" className={errorBox}>{error}</div>}
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => fileInputRef.current?.click()}
             className="flex min-w-0 flex-1 items-center gap-3 rounded-full p-1 pr-4 text-left text-sm font-semibold text-zinc-800 transition-colors hover:bg-brand/10">

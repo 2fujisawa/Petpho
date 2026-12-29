@@ -8,7 +8,7 @@ import { type Editor } from "@/hooks/useEditor";
 import { parseAspectRatio } from "@/lib/geometry";
 import { CreatePanel } from "../CreatePanel";
 import { ResultStrip } from "../ResultStrip";
-import type { PanelToggle } from "../SidePanel";
+import type { PanelState } from "../SidePanel";
 import { CAPTION, CloseButton, CompareButton, ModelBadge, NotSavedBadge, Pane, RoundAction, Working, picture } from "../Stage";
 import { UploadCard } from "../UploadCard";
 import { frameShape } from "../ui";
@@ -27,7 +27,7 @@ export function CreateView({ generator, library, editing, onOpenImage, onBrowseO
   arrowKeys: boolean;
   // Sits over the stage only, so the panel keeps the full height of the page.
   banner: ReactNode;
-  panel: PanelToggle;
+  panel: PanelState;
 }) {
   const {
     photo, photoPreview, photoZoom, aspectRatio, pending, dragging, setDragging, handleDrop,

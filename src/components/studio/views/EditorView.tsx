@@ -9,9 +9,9 @@ import { InpaintCanvas } from "../canvas/InpaintCanvas";
 import { ModelLogo } from "../ModelLogo";
 import { PromptBox } from "../PromptBox";
 import { ResultStrip } from "../ResultStrip";
-import { SidePanel, type PanelToggle } from "../SidePanel";
+import { SidePanel, type PanelState } from "../SidePanel";
 import { RoundAction } from "../Stage";
-import { RatioIcon, RoundChoice, Segmented, errorBox, floatCard, label, quietPill } from "../ui";
+import { RatioIcon, RoundChoice, Segmented, floatCard, label, quietPill } from "../ui";
 import { Brush, Eraser, LayoutGrid, Move, Scan, Sparkles, Trash2 } from "lucide-react";
 
 // Output tiers the server upscales to (see RESOLUTION_PX in /api/inpaint).
@@ -22,7 +22,7 @@ const EDITOR_RESOLUTIONS = ["1K", "2K", "4K"];
 export function EditorView({ editing, library, panel }: {
   editing: Editor;
   library: Library;
-  panel: PanelToggle;
+  panel: PanelState;
 }) {
   const {
     editor, setEditor, setEditModel, editJobs, setEditorImgAspect, setEditorPhotoPos,
@@ -157,9 +157,8 @@ export function EditorView({ editing, library, panel }: {
         </div>
       </div>
 
-      <SidePanel name="Edit settings" panel={panel} footer={
+      <SidePanel name="Edit settings" panel={panel} error={editor.error} footer={
         <>
-          {editor.error && <p role="alert" className={errorBox}>{editor.error}</p>}
           <PromptBox id="edit-prompt" title="What to change" value={editor.editPrompt} placeholder="Describe what to put in the brushed area…"
             onChange={(update) => setEditor((ed) => ed && { ...ed, editPrompt: update(ed.editPrompt) })}
             onSubmit={handleApplyInpaint}

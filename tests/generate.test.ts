@@ -29,6 +29,7 @@ vi.mock("@/server/storage", () => ({
 }));
 
 import { POST } from "@/app/api/generate/route";
+import { creditStateOf } from "@/lib/credits";
 
 const FLUX = "black-forest-labs/flux-kontext-pro";
 const GPT = "openai/gpt-image-2";
@@ -65,6 +66,33 @@ beforeEach(() => {
 });
 
 describe("POST /api/generate", () => {
+  const broke = () => new Error(
+    'Request to https://api.replicate.com/v1/models/x/predictions failed with status 402 Payment Required: {"title":"Insufficient credit"}.'
+  );
+
+  it("says so when credit has run out, without trying another model", async () => {
+    run.mockRejectedValue(broke());
+    const { data } = await generate({ numOutputs: "2" });
+    expect(creditStateOf(data.error)).toBe("out");
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what was finished before credit ran out", async () => {
+    run.mockResolvedValueOnce("https://paid-for").mockRejectedValue(broke());
+    const { data } = await generate({ numOutputs: "3" });
+    expect(data.images).toEqual(["https://paid-for"]);
+    expect(creditStateOf(data.shortfall)).toBe("out");
+  });
+
+  it("tells low credit apart from a busy model", async () => {
+    run.mockRejectedValue(new Error(
+      'failed with status 429 Too Many Requests: {"detail":"Request was throttled. Your rate limit is reduced while you have less than $5.0 in credit."}'
+    ));
+    expect(creditStateOf((await generate()).data.error)).toBe("low");
+    run.mockRejectedValue(busy());
+    expect(creditStateOf((await generate()).data.error)).toBeNull();
+  });
+
   it("applies the chosen art style to the prompt", async () => {
     run.mockResolvedValue("https://out");
     await generate({ style: "watercolor", prompt: "on a beach" });

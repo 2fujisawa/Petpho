@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ConfigError } from "./env";
-import { describeModelError, isAuthError } from "./replicateRun";
+import { describeModelError, isAuthError, isOutOfCredit } from "./replicateRun";
 
 // One error shape for every model-backed route.
 //
@@ -11,7 +11,7 @@ export function errorResponse(err: unknown, label: string): NextResponse {
   const misconfigured = err instanceof ConfigError || isAuthError(err);
   return NextResponse.json(
     { error: describeModelError(err, label) },
-    { status: misconfigured ? 503 : 500 }
+    { status: isOutOfCredit(err) ? 402 : misconfigured ? 503 : 500 }
   );
 }
 

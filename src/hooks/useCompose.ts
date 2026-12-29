@@ -16,7 +16,10 @@ const DEFAULT_PET_SCALE = 35;
 
 // Scene tab: cutting the pet out, positioning it on a background, and the
 // blend call.
-export function useCompose({ addImages }: { addImages: (images: GeneratedImage[]) => void }) {
+export function useCompose({ addImages, onAiResult }: {
+  addImages: (images: GeneratedImage[]) => void;
+  onAiResult: (error?: string) => void;
+}) {
   const [backgroundPhoto, setBackgroundPhoto] = useState<File | null>(null);
   const [backgroundPhotoPreview, setBackgroundPhotoPreview] = useState<string | null>(null);
   const [selectedPremadeBg, setSelectedPremadeBg] = useState<string | null>(null);
@@ -154,11 +157,14 @@ export function useCompose({ addImages }: { addImages: (images: GeneratedImage[]
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Background removal failed");
+      onAiResult();
       setPetOriginalUrl(composeTarget.url);
       rememberCutout(composeTarget.url, data.url);
       setComposeTarget({ ...composeTarget, url: data.url });
     } catch (err) {
-      setComposeError(err instanceof Error ? err.message : "Background removal failed");
+      const message = err instanceof Error ? err.message : "Background removal failed";
+      setComposeError(message);
+      onAiResult(message);
     } finally {
       setRemovingBg(false);
     }
@@ -298,9 +304,12 @@ export function useCompose({ addImages }: { addImages: (images: GeneratedImage[]
         sourceUrl, createdAt: composedAt,
       }));
       addImages(newImages);
+      onAiResult();
       setSceneResult(newImages[0] ?? null);
     } catch (err) {
-      setComposeError(err instanceof Error ? err.message : "Compose failed");
+      const message = err instanceof Error ? err.message : "Compose failed";
+      setComposeError(message);
+      onAiResult(message);
     } finally {
       setComposingSince(null);
     }

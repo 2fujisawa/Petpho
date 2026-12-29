@@ -1,4 +1,5 @@
 import type Replicate from "replicate";
+import { CREDIT_MESSAGES } from "@/lib/credits";
 import { ConfigError, rejectedMessage } from "./env";
 
 // Replicate reports upstream capacity problems as a *failed prediction*, not an
@@ -13,8 +14,15 @@ const TRANSIENT =
   /ModelRateLimitError|E003|high demand|at capacity|overloaded|rate.?limit|\b(429|502|503|504)\b|temporarily unavailable|try again later/i;
 
 export function isTransientModelError(err: unknown): boolean {
-  return err instanceof Error && TRANSIENT.test(err.message);
+  return err instanceof Error && !isOutOfCredit(err) && TRANSIENT.test(err.message);
 }
+
+// Replicate refuses to start anything once the prepaid credit is gone (HTTP 402).
+// Shortly before that it throttles instead, and that does clear on its own.
+export function isOutOfCredit(err: unknown): boolean {
+  return err instanceof Error && /status 402\b|Payment Required|insufficient (credit|balance|funds)/i.test(err.message);
+}
+const LOW_CREDIT = /less than \$[\d.]+ in credit/i;
 
 // A credential the provider refused. Deliberately separate from TRANSIENT:
 // retrying a rejected token just burns time, and the fix is a configuration
@@ -35,6 +43,8 @@ export function describeModelError(err: unknown, modelName: string): string {
   const raw = err instanceof Error ? err.message : "Something went wrong";
   // Already a written-for-humans configuration message — pass it straight on.
   if (err instanceof ConfigError) return err.message;
+  if (isOutOfCredit(err)) return CREDIT_MESSAGES.out;
+  if (LOW_CREDIT.test(raw)) return CREDIT_MESSAGES.low;
   // Otherwise the raw text is an SDK dump ("Request to https://api.replicate.com/
   // v1/files failed with status 401 Unauthorized: {"detail":"Invalid token"}"),
   // which tells the reader nothing about what to change.

@@ -15,6 +15,7 @@ import { useCompose } from "@/hooks/useCompose";
 import { useEditor } from "@/hooks/useEditor";
 import { useGenerator } from "@/hooks/useGenerator";
 import { useLibrary } from "@/hooks/useLibrary";
+import { creditStateOf, type CreditState } from "@/lib/credits";
 import type { ConfigIssue, StudioTab } from "@/types/studio";
 
 // The studio shell. State lives in one hook per workflow, held here rather than
@@ -28,13 +29,24 @@ export default function StudioPage() {
   // failing mid-generation.
   const [configIssues, setConfigIssues] = useState<ConfigIssue[]>([]);
 
+  const [credits, setCredits] = useState<CreditState | null>(null);
+  // Called after every AI job: with its error, or nothing if it worked.
+  function onAiResult(error?: string) {
+    if (error === undefined) return setCredits(null);
+    const state = creditStateOf(error);
+    if (!state) return;
+    setCredits(state);
+    setPanelOpen(true);
+  }
+
   const library = useLibrary();
   const { addImages, showImages, setViewing } = library;
-  const compose = useCompose({ addImages });
-  const editing = useEditor({ addImages, visible: activeTab !== "scene" });
+  const compose = useCompose({ addImages, onAiResult });
+  const editing = useEditor({ addImages, onAiResult, visible: activeTab !== "scene" });
   const view = activeTab !== "scene" && editing.editor ? "editor" : activeTab;
   const generator = useGenerator({
     addImages: showImages,
+    onAiResult,
     onStart: () => setViewing(null),
     pasteEnabled: view === "generate",
   });
@@ -55,8 +67,8 @@ export default function StudioPage() {
     if (tab === "history" && library.history.length > 0) editing.openEditor(library.history[0]);
   }
 
-  // Create and Scene share one switch for the settings beside the stage.
-  const panel = { open: panelOpen, toggle: () => setPanelOpen((v) => !v) };
+  // One switch for the settings beside the stage, whichever tab they belong to.
+  const panel = { open: panelOpen, toggle: () => setPanelOpen((v) => !v), credits };
   const banner = <ConfigBanner issues={configIssues} />;
 
   return (
@@ -69,6 +81,7 @@ export default function StudioPage() {
           scene: compose.composeLoading || compose.removingBg,
           history: editing.editJobs.some((job) => !job.error),
         }}
+        credits={credits}
         onNavigate={navTo}
       />
 

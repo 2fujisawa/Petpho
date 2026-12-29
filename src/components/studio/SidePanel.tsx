@@ -2,19 +2,25 @@
 
 import type { ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { creditStateOf, type CreditState } from "@/lib/credits";
+import { CreditNotice } from "./Credits";
+import { errorBox } from "./ui";
 
-export type PanelToggle = { open: boolean; toggle: () => void };
+// Shared by every tab that has one. `credits` is set once the AI is refused for
+// lack of credit.
+export type PanelState = { open: boolean; toggle: () => void; credits: CreditState | null };
 
 // The settings docked to the right of a stage (below it on small screens), with
 // a tab on its edge that tucks it away and brings it back.
-export function SidePanel({ name, panel, footer, roomy, children }: {
+export function SidePanel({ name, panel, error, footer, roomy, children }: {
   name: string;
-  panel: PanelToggle;
+  panel: PanelState;
+  error: string | null | undefined;
   footer: ReactNode;
   roomy?: boolean;
   children: ReactNode;
 }) {
-  const { open, toggle } = panel;
+  const { open, toggle, credits } = panel;
   return (
     <div className={`side-panel relative z-10 flex-shrink-0 ${open ? "lg:w-[340px]" : "lg:w-0"}`}>
       <button type="button" onClick={toggle} aria-expanded={open}
@@ -28,7 +34,11 @@ export function SidePanel({ name, panel, footer, roomy, children }: {
           open ? "" : "max-lg:hidden"
         }`}>
         <div className={`flex min-h-0 flex-1 flex-col px-5 lg:overflow-y-auto ${roomy ? "gap-6 py-5" : "gap-3.5 py-4"}`}>{children}</div>
-        <div className="flex flex-col gap-3 border-t border-brand/15 p-4">{footer}</div>
+        <div className="flex flex-col gap-3 border-t border-brand/15 p-4">
+          {credits && <CreditNotice state={credits} />}
+          {error && !creditStateOf(error) && <p role="alert" className={errorBox}>{error}</p>}
+          {footer}
+        </div>
       </aside>
     </div>
   );
